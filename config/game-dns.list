@@ -30,3 +30,28 @@ block steamusercontent.com
 block steam-chat.com
 block valvesoftware.com
 block counter-strike.net
+
+# Xbox Live (same domains as AdGuard's 'xboxlive' blocked service, which was
+# per-client and could not be lifted for one device). Minecraft signs in
+# through Xbox Live, so this also stops Minecraft sign-in.
+block xboxlive.com
+block xboxservices.com
+block xboxab.com
+block xboxab.net
+block gamepass.com
+block xbox-global.ifs.windows.com
+block xbox-guide-public.rec.mp.microsoft.com
+block xbox.ipv6.microsoft.com
+
+# Minecraft (AdGuard's 'minecraft' service): account/profile
+# (api.minecraftservices.com), server join (sessionserver.mojang.com), Realms.
+block minecraftservices.com
+block minecraft.net
+block mojang.com
+# Launcher and game downloads keep working, so game time is not spent downloading.
+allow launcher.mojang.com
+allow launchermeta.mojang.com
+allow piston-meta.mojang.com
+allow piston-data.mojang.com
+allow libraries.minecraft.net
+allow resources.download.minecraft.net

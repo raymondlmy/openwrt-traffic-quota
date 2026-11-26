@@ -1,5 +1,14 @@
 # r3s-accounting changelog
 
+## 0.6.1-8 - 2026-11-26
+
+- Game DNS list: Xbox Live (AdGuard's `xboxlive` service domains) and
+  Minecraft (`minecraftservices.com`, `minecraft.net`, `mojang.com`) added, so
+  `/game` lifts them for one device with the other game blocks. Before this,
+  Xbox Live was blocked through AdGuard's per-client blocked services, which
+  apply to the whole Kids client and cannot be lifted for one device.
+  Minecraft launcher/game downloads stay allowed. No code change.
+
 ## 0.6.1-7 - 2026-11-18
 
 - Game DNS block alerts: after 3 failed evaluator runs in a row (wrong or

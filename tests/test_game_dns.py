@@ -38,6 +38,9 @@ def main() -> None:
     check("shipped list blocks warthunder.com", "warthunder.com" in block)
     check("shipped list blocks steamserver.net", "steamserver.net" in block)
     check("shipped list allows cdn.gaijin.net", "cdn.gaijin.net" in allow)
+    check("shipped list blocks xboxlive.com", "xboxlive.com" in block)
+    check("shipped list blocks minecraftservices.com", "minecraftservices.com" in block)
+    check("shipped list allows Minecraft downloads", "piston-data.mojang.com" in allow)
     check("wildcard label accepted", "aws-yup-distr-*.gaijinent.com" in allow)
     odd = work / "odd.list"
     odd.write_text("block Example.COM.\nblock bad_domain!\nblock a b c\nfoo x.com\n"
