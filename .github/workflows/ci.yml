@@ -46,6 +46,7 @@ jobs:
         run: |
           python3 tests/test_ipv6_units.py
           python3 tests/test_groups.py
+          python3 tests/test_unresolved_fold.py
           python3 tests/test_telegram_setup.py
           python3 tests/test_device_overrides.py
           python3 tests/test_telegram_bot.py

@@ -123,13 +123,53 @@ def unresolved_daily(conn: sqlite3.Connection, date: str) -> list[sqlite3.Row]:
     """, (date,))
 
 
+# IPv6 clients rotate privacy addresses every few hours, so an unresolved IPv6
+# address is almost never a new device; it is a known device whose short-lived
+# address left the neighbour table before the collector could map it to a MAC.
+# Reports fold them into one line so a real unknown IPv4 client stands out.
+IPV6_ALERT_BYTES = 100 * 1024 * 1024
+
+
+def split_unresolved(data):
+    v4 = [r for r in data if ":" not in r["ip"]]
+    v6 = [r for r in data if ":" in r["ip"]]
+    return v4, v6
+
+
+def sum_rows(data):
+    rx = sum(int(r["rx"]) for r in data)
+    tx = sum(int(r["tx"]) for r in data)
+    return rx, tx, rx + tx
+
+
+def unresolved_label(data) -> str:
+    v4, v6 = split_unresolved(data)
+    parts = []
+    if v4:
+        parts.append(f"{len(v4)} IPv4 client{'s' if len(v4) != 1 else ''}")
+    if v6:
+        parts.append(f"{len(v6)} IPv6 address{'es' if len(v6) != 1 else ''}")
+    return ", ".join(parts) if parts else "0 clients"
+
+
+def unresolved_alerts(data):
+    """IPv4 rows always alert; IPv6 rows alert only as one folded line when large."""
+    v4, v6 = split_unresolved(data)
+    out = [(r["ip"], int(r["total"])) for r in v4]
+    if v6:
+        total = sum_rows(v6)[2]
+        if total >= IPV6_ALERT_BYTES:
+            out.append((f"{len(v6)} IPv6 addresses", total))
+    return out
+
+
 def daily_totals(conn: sqlite3.Connection, date: str):
     known=effective_daily(conn,date); unresolved=unresolved_daily(conn,date)
     kt=sum(int(r["total"]) for r in known); ut=sum(int(r["total"]) for r in unresolved)
     return known,unresolved,kt,ut,kt+ut
 
 
-def print_status(known_rx: int, known_tx: int, unresolved_rx: int, unresolved_tx: int, unresolved_count: int) -> None:
+def print_status(known_rx: int, known_tx: int, unresolved_rx: int, unresolved_tx: int, unresolved_count: str) -> None:
     known_total = known_rx + known_tx
     unresolved_total = unresolved_rx + unresolved_tx
     observed_total = known_total + unresolved_total
@@ -142,7 +182,7 @@ def print_status(known_rx: int, known_tx: int, unresolved_rx: int, unresolved_tx
     print(f"Known upload       {fmt_bytes(known_tx):>10}")
     print(f"Known total        {fmt_bytes(known_total):>10}")
     print(f"Unresolved         {fmt_bytes(unresolved_total):>10}")
-    print(f"Unresolved clients {unresolved_count:>10}")
+    print(f"Unresolved clients {unresolved_count}")
     print("Quota alerts       None")
     print()
 
@@ -229,10 +269,15 @@ def print_unresolved(data):
     print("NEW / UNRESOLVED\n────────────────────────────────────────────────")
     if not data: print("None")
     else:
-        maximum=max(int(r["total"]) for r in data)
-        for r in data:
-            print(f"{r['ip']:<16} {bar(int(r['total']),maximum):<20} {fmt_bytes(int(r['total'])):>10}")
-            print(f"  ↓ {fmt_bytes(int(r['rx'])):>9}   ↑ {fmt_bytes(int(r['tx'])):>9}")
+        v4, v6 = split_unresolved(data)
+        shown = [(r["ip"], int(r["rx"]), int(r["tx"]), int(r["total"])) for r in v4]
+        if v6:
+            rx, tx, total = sum_rows(v6)
+            shown.append((f"{len(v6)} IPv6 addresses", rx, tx, total))
+        maximum=max(t for _,_,_,t in shown) or 1
+        for name, rx, tx, total in shown:
+            print(f"{name:<16} {bar(total,maximum):<20} {fmt_bytes(total):>10}")
+            print(f"  ↓ {fmt_bytes(rx):>9}   ↑ {fmt_bytes(tx):>9}")
     print()
 
 
@@ -240,7 +285,9 @@ def print_alerts(data):
     print("ALERTS\n────────────────────────────────────────────────")
     if not data: print("None")
     else:
-        for r in data: print(f"⚠ Unresolved client — {r['ip']} — {fmt_bytes(int(r['total']))}")
+        alerts = unresolved_alerts(data)
+        if not alerts: print("None")
+        for name, total in alerts: print(f"⚠ Unresolved client — {name} — {fmt_bytes(total)}")
     print()
 
 
@@ -460,7 +507,7 @@ def report_daily_telegram(conn: sqlite3.Connection, date: str) -> None:
     print(f"↓ Download: {markdown_v2(fmt_bytes(known_rx + unresolved_rx))}")
     print(f"↑ Upload: {markdown_v2(fmt_bytes(known_tx + unresolved_tx))}")
     print(f"Total: {markdown_v2(fmt_bytes(ot))}")
-    print(f"Unresolved: {markdown_v2(fmt_bytes(unresolved_total))} — {len(unresolved)} clients")
+    print(f"Unresolved: {markdown_v2(fmt_bytes(unresolved_total))} — {markdown_v2(unresolved_label(unresolved))}")
     print("Quota alerts: None\n")
     hourly, summary, detail = report_groups(conn)
     for group in hourly:
@@ -473,15 +520,20 @@ def report_daily_telegram(conn: sqlite3.Connection, date: str) -> None:
     if not unresolved:
         print("None\n")
     else:
-        for row in unresolved:
+        v4, v6 = split_unresolved(unresolved)
+        for row in v4:
             print(f"{markdown_v2(row['ip'])} · ↓ {markdown_v2(fmt_bytes(int(row['rx'])))} · ↑ {markdown_v2(fmt_bytes(int(row['tx'])))} · Total: {markdown_v2(fmt_bytes(int(row['total'])))}")
+        if v6:
+            rx, tx, total = sum_rows(v6)
+            print(f"{markdown_v2(str(len(v6)) + ' IPv6 privacy addresses')} · ↓ {markdown_v2(fmt_bytes(rx))} · ↑ {markdown_v2(fmt_bytes(tx))} · Total: {markdown_v2(fmt_bytes(total))}")
         print()
     print("*ALERTS*")
-    if not unresolved:
+    alerts = unresolved_alerts(unresolved)
+    if not alerts:
         print("None")
     else:
-        for row in unresolved:
-            print(f"⚠ Unresolved client: {markdown_v2(row['ip'])} — {markdown_v2(fmt_bytes(int(row['total'])))}")
+        for name, total in alerts:
+            print(f"⚠ Unresolved client: {markdown_v2(name)} — {markdown_v2(fmt_bytes(total))}")
     print()
 
 
@@ -493,7 +545,7 @@ def report_daily(conn: sqlite3.Connection, date: str) -> None:
     known_tx=sum(int(r["tx"]) for r in known)
     unresolved_rx=sum(int(r["rx"]) for r in unresolved)
     unresolved_tx=sum(int(r["tx"]) for r in unresolved)
-    print_status(known_rx,known_tx,unresolved_rx,unresolved_tx,len(unresolved))
+    print_status(known_rx,known_tx,unresolved_rx,unresolved_tx,unresolved_label(unresolved))
     hourly, summary, detail = report_groups(conn)
     for group in hourly: print_hourly_grid(conn,date,group)
     for group in summary: print_group_summary(known,group,group.upper(),conn)
